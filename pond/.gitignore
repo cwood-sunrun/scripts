@@ -1,0 +1,6 @@
+repos.txt
+jira.config.json
+workflows.json
+*.duckdb
+*.csv
+

@@ -5,18 +5,20 @@ const { execSync } = require("child_process");
 const MAX_BUFFER = 50 * 1024 * 1024;
 
 function showUsage() {
-  console.log(`Usage: action-run-counts.js <repo> <workflow> [limit]
+  console.log(`Usage: action-run-counts.js <repo> <workflow> [limit] [--success-only]
 
 Arguments:
-  repo      - Repository in owner/repo format (e.g., facebook/react)
-  workflow  - Workflow display name (e.g., CI)
-  limit     - Maximum number of runs to fetch (default: all)
+  repo            - Repository in owner/repo format (e.g., facebook/react)
+  workflow        - Workflow display name (e.g., CI)
+  limit           - Maximum number of runs to fetch (default: all)
+  --success-only  - Only include successful workflow runs (optional)
 
 Output CSV columns:
   start_time, duration_seconds
 
 Example:
   ./action-run-counts.js facebook/react CI 50
+  ./action-run-counts.js facebook/react CI 50 --success-only
 `);
   process.exit(1);
 }
@@ -73,7 +75,11 @@ function durationSeconds(run) {
 }
 
 function main() {
-  const [repo, workflow, limitArg] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const successOnly = args.includes('--success-only');
+  const filteredArgs = args.filter(arg => arg !== '--success-only');
+  
+  const [repo, workflow, limitArg] = filteredArgs;
   if (!repo || !workflow) showUsage();
 
   let limit;
@@ -86,7 +92,11 @@ function main() {
   }
 
   const workflowId = findWorkflowId(repo, workflow);
-  const runs = getRuns(repo, workflowId, limit);
+  let runs = getRuns(repo, workflowId, limit);
+
+  if (successOnly) {
+    runs = runs.filter(run => run.conclusion === 'success');
+  }
 
   if (!runs.length) {
     console.warn("No workflow runs found.");
