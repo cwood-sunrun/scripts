@@ -7,6 +7,8 @@ Assumes atlassian and github clis are installed.
 
 Pulls prs, pr comments, workflow runs, and jira tickets based on configuration and given date.
 
+Assumes [duckdb](https://duckdb.org/) is installed.
+
 ## Config files
 
 All config files live in this directory and are required by `collect.sh`.
