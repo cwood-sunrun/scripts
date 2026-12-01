@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Imports CSV output from prs.js, pr-comments.js, workflows.js and tickets.js into a local DuckDB file.
-// Tables github_prs, github_pr_comments, github_workflow_runs and jira_tickets are recreated on each import.
+// Imports CSV output from prs.js, pr-comments.js, pr-reviews.js, workflows.js and tickets.js into a local DuckDB file.
+// Tables github_prs, github_pr_comments, github_pr_reviews, github_workflow_runs and jira_tickets are recreated on each import.
 //
 // Usage:
 //   node import.js [--db <path>] [--prs <prs.csv>] [--comments <comments.csv>]
@@ -13,8 +13,9 @@ const path = require("path");
 function usage(message) {
   if (message) console.error(`Error: ${message}\n`);
   console.error(
-    "Usage: node import.js [--db <path>] [--prs <prs.csv>] [--comments <comments.csv>] [--workflows <workflows.csv>] [--tickets <tickets.csv>]",
+    "Usage: node import.js [--db <path>] [--prs <prs.csv>] [--comments <comments.csv>] [--reviews <reviews.csv>] [--workflows <workflows.csv>] [--tickets <tickets.csv>]",
   );
+  console.error("  --reviews   CSV from pr-reviews.js, loaded into github_pr_reviews");
   console.error("  --workflows CSV from workflows.js, loaded into github_workflow_runs");
   console.error("  --tickets   CSV from tickets.js, loaded into jira_tickets");
   console.error("  --db        DuckDB file (default: $DUCKDB_PATH or ./github.duckdb)");
@@ -28,6 +29,7 @@ function parseArgs(argv) {
     db: process.env.DUCKDB_PATH || path.join(__dirname, "github.duckdb"),
     prs: null,
     comments: null,
+    reviews: null,
     workflows: null,
     tickets: null,
   };
@@ -38,6 +40,7 @@ function parseArgs(argv) {
       arg === "--db" ||
       arg === "--prs" ||
       arg === "--comments" ||
+      arg === "--reviews" ||
       arg === "--workflows" ||
       arg === "--tickets"
     ) {
@@ -48,10 +51,16 @@ function parseArgs(argv) {
       usage(`unknown argument "${arg}"`);
     }
   }
-  if (!opts.prs && !opts.comments && !opts.workflows && !opts.tickets) {
-    usage("provide --prs, --comments, --workflows and/or --tickets");
+  if (
+    !opts.prs &&
+    !opts.comments &&
+    !opts.reviews &&
+    !opts.workflows &&
+    !opts.tickets
+  ) {
+    usage("provide --prs, --comments, --reviews, --workflows and/or --tickets");
   }
-  for (const key of ["prs", "comments", "workflows", "tickets"]) {
+  for (const key of ["prs", "comments", "reviews", "workflows", "tickets"]) {
     if (opts[key]) {
       opts[key] = path.resolve(opts[key]);
       if (!existsSync(opts[key])) usage(`file not found: ${opts[key]}`);
@@ -140,6 +149,45 @@ SELECT
   comment_author,
   CAST(comment_created_at AS TIMESTAMPTZ) AS comment_created_at,
   comment
+FROM read_csv(${lit(file)}, delim=',', header=true, quote='"', escape='"',
+  columns={${columns}});
+COMMIT;`;
+}
+
+function reviewsSql(file) {
+  const header = readFileSync(file, "utf-8")
+    .split("\n", 1)[0]
+    .split(",")
+    .map((h) => h.trim());
+  const expected = [
+    "repo",
+    "pr_num",
+    "pr_author",
+    "reviewer",
+    "state",
+    "submitted_at",
+  ];
+  if (
+    header.length !== expected.length ||
+    expected.some((c) => !header.includes(c))
+  ) {
+    console.error(
+      `Error: ${file} header must be: ${expected.join(",")} (got: ${header.join(",")})`,
+    );
+    process.exit(1);
+  }
+
+  const columns = header.map((h) => `${lit(h)}: 'VARCHAR'`).join(", ");
+  return `
+BEGIN;
+CREATE OR REPLACE TABLE github_pr_reviews AS
+SELECT
+  repo,
+  CAST(pr_num AS BIGINT) AS pr_num,
+  pr_author,
+  reviewer,
+  state,
+  CAST(submitted_at AS TIMESTAMPTZ) AS submitted_at
 FROM read_csv(${lit(file)}, delim=',', header=true, quote='"', escape='"',
   columns={${columns}});
 COMMIT;`;
@@ -259,6 +307,10 @@ async function main() {
   if (opts.comments) {
     statements.push(commentsSql(opts.comments));
     summaries.push("github_pr_comments");
+  }
+  if (opts.reviews) {
+    statements.push(reviewsSql(opts.reviews));
+    summaries.push("github_pr_reviews");
   }
   if (opts.workflows) {
     statements.push(workflowsSql(opts.workflows));

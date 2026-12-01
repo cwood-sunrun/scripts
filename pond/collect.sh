@@ -15,7 +15,7 @@
 #   GH_CONCURRENCY   Max concurrent gh processes (default: 6)
 #
 # Data is collected from <since-date> through now. Each import replaces the
-# github_prs, github_pr_comments, github_workflow_runs, and jira_tickets tables.
+# github_prs, github_pr_comments, github_pr_reviews, github_workflow_runs, and jira_tickets tables.
 
 set -euo pipefail
 
@@ -70,6 +70,7 @@ mkdir -p "$OUTPUT_DIR"
 
 PRS_CSV="$OUTPUT_DIR/prs.csv"
 COMMENTS_CSV="$OUTPUT_DIR/pr-comments.csv"
+REVIEWS_CSV="$OUTPUT_DIR/pr-reviews.csv"
 WORKFLOWS_CSV="$OUTPUT_DIR/workflows.csv"
 TICKETS_CSV="$OUTPUT_DIR/tickets.csv"
 
@@ -78,6 +79,9 @@ node "$SCRIPT_DIR/prs.js" "$REPOS_FILE" "$SINCE" >"$PRS_CSV"
 
 echo "==> Collecting PR comments" >&2
 node "$SCRIPT_DIR/pr-comments.js" "$PRS_CSV" >"$COMMENTS_CSV"
+
+echo "==> Collecting PR reviews" >&2
+node "$SCRIPT_DIR/pr-reviews.js" "$PRS_CSV" >"$REVIEWS_CSV"
 
 echo "==> Collecting workflow runs since $SINCE" >&2
 node "$SCRIPT_DIR/workflows.js" "$WORKFLOWS_FILE" "$SINCE" >"$WORKFLOWS_CSV"
@@ -90,6 +94,7 @@ node "$SCRIPT_DIR/import.js" \
   --db "$DB_PATH" \
   --prs "$PRS_CSV" \
   --comments "$COMMENTS_CSV" \
+  --reviews "$REVIEWS_CSV" \
   --workflows "$WORKFLOWS_CSV" \
   --tickets "$TICKETS_CSV"
 
