@@ -1,6 +1,5 @@
 # Pond
 
-
 A local datalake for analyzing data from github and jira.
 
 Assumes atlassian and github clis are installed.
@@ -50,6 +49,11 @@ The Jira project key and the assignee emails to include. Both `project` and a no
 
 ```
 ./collect.sh 2026-11-01
+```
+
+Then:
+```
+duckdb --ui github.duckdb
 ```
 
 Optional environment variables: `DUCKDB_PATH`, `OUTPUT_DIR`, `GH_CONCURRENCY`, `JIRA_CONCURRENCY`.
