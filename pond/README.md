@@ -2,7 +2,7 @@
 
 A local datalake for analyzing data from github and jira.
 
-Assumes atlassian and github clis are installed.
+Assumes atlassian twg cli and github cli are installed.
 
 Pulls prs, pr comments, workflow runs, and jira tickets based on configuration and given date.
 
@@ -34,7 +34,7 @@ Maps each repo to the workflows to report on. Keys are repos; each value maps a 
 }
 ```
 
-### `jira.config.json` (used by `tickets.js`, requires `acli`)
+### `jira.config.json` (used by `tickets.js`, requires `twg`)
 
 The Jira project key and the assignee emails to include. Both `project` and a non-empty `users` list are required.
 

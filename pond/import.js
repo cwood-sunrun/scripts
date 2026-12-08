@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// Imports CSV output from prs.js, pr-comments.js, pr-reviews.js, workflows.js and tickets.js into a local DuckDB file.
-// Tables github_prs, github_pr_comments, github_pr_reviews, github_workflow_runs and jira_tickets are recreated on each import.
+// Imports CSV output from prs.js, pr-comments.js, pr-reviews.js, workflows.js, tickets.js, comments.js and transitions.js into a local DuckDB file.
+// Tables github_prs, github_pr_comments, github_pr_reviews, github_workflow_runs, jira_tickets, jira_comments and jira_status_transitions are recreated on each import.
 //
 // Usage:
 //   node import.js [--db <path>] [--prs <prs.csv>] [--comments <comments.csv>]
@@ -13,11 +13,13 @@ const path = require("path");
 function usage(message) {
   if (message) console.error(`Error: ${message}\n`);
   console.error(
-    "Usage: node import.js [--db <path>] [--prs <prs.csv>] [--comments <comments.csv>] [--reviews <reviews.csv>] [--workflows <workflows.csv>] [--tickets <tickets.csv>]",
+    "Usage: node import.js [--db <path>] [--prs <prs.csv>] [--comments <comments.csv>] [--reviews <reviews.csv>] [--workflows <workflows.csv>] [--tickets <tickets.csv>] [--jira-comments <jira-comments.csv>] [--jira-transitions <jira-transitions.csv>]",
   );
   console.error("  --reviews   CSV from pr-reviews.js, loaded into github_pr_reviews");
   console.error("  --workflows CSV from workflows.js, loaded into github_workflow_runs");
   console.error("  --tickets   CSV from tickets.js, loaded into jira_tickets");
+  console.error("  --jira-comments    CSV from comments.js, loaded into jira_comments");
+  console.error("  --jira-transitions CSV from transitions.js, loaded into jira_status_transitions");
   console.error("  --db        DuckDB file (default: $DUCKDB_PATH or ./github.duckdb)");
   console.error("  --prs       CSV from prs.js, loaded into github_prs");
   console.error("  --comments  CSV from pr-comments.js, loaded into github_pr_comments");
@@ -32,6 +34,8 @@ function parseArgs(argv) {
     reviews: null,
     workflows: null,
     tickets: null,
+    "jira-comments": null,
+    "jira-transitions": null,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -42,7 +46,9 @@ function parseArgs(argv) {
       arg === "--comments" ||
       arg === "--reviews" ||
       arg === "--workflows" ||
-      arg === "--tickets"
+      arg === "--tickets" ||
+      arg === "--jira-comments" ||
+      arg === "--jira-transitions"
     ) {
       const value = argv[++i];
       if (!value) usage(`${arg} requires a value`);
@@ -56,11 +62,13 @@ function parseArgs(argv) {
     !opts.comments &&
     !opts.reviews &&
     !opts.workflows &&
-    !opts.tickets
+    !opts.tickets &&
+    !opts["jira-comments"] &&
+    !opts["jira-transitions"]
   ) {
-    usage("provide --prs, --comments, --reviews, --workflows and/or --tickets");
+    usage("provide --prs, --comments, --reviews, --workflows, --tickets, --jira-comments and/or --jira-transitions");
   }
-  for (const key of ["prs", "comments", "reviews", "workflows", "tickets"]) {
+  for (const key of ["prs", "comments", "reviews", "workflows", "tickets", "jira-comments", "jira-transitions"]) {
     if (opts[key]) {
       opts[key] = path.resolve(opts[key]);
       if (!existsSync(opts[key])) usage(`file not found: ${opts[key]}`);
@@ -75,6 +83,7 @@ const ident = (value) => `"${String(value).replace(/"/g, '""')}"`;
 
 // prs.js emits "a, b, c" with no quoting, so split on commas and trim.
 const PRS_COLUMNS = [
+  { name: "pr_id", type: "VARCHAR", required: false },
   { name: "repo", type: "VARCHAR", required: true },
   { name: "pr_num", type: "BIGINT", required: true },
   { name: "pr_author", type: "VARCHAR", required: true },
@@ -160,8 +169,7 @@ function reviewsSql(file) {
     .split(",")
     .map((h) => h.trim());
   const expected = [
-    "repo",
-    "pr_num",
+    "pr_id",
     "pr_author",
     "reviewer",
     "state",
@@ -182,8 +190,9 @@ function reviewsSql(file) {
 BEGIN;
 CREATE OR REPLACE TABLE github_pr_reviews AS
 SELECT
-  repo,
-  CAST(pr_num AS BIGINT) AS pr_num,
+  pr_id,
+  regexp_extract(pr_id, '^(.+)#(\\d+)$', 1) AS repo,
+  CAST(regexp_extract(pr_id, '^(.+)#(\\d+)$', 2) AS BIGINT) AS pr_num,
   pr_author,
   reviewer,
   state,
@@ -269,6 +278,74 @@ FROM read_csv(${lit(file)}, delim=',', header=true, quote='"', escape='"',
 COMMIT;`;
 }
 
+function jiraCommentsSql(file) {
+  const header = readFileSync(file, "utf-8")
+    .split("\n", 1)[0]
+    .split(",")
+    .map((h) => h.trim());
+  const expected = ["key", "comment_id", "author", "comment", "created_date"];
+  if (
+    header.length !== expected.length ||
+    expected.some((c) => !header.includes(c))
+  ) {
+    console.error(
+      `Error: ${file} header must be: ${expected.join(",")} (got: ${header.join(",")})`,
+    );
+    process.exit(1);
+  }
+
+  const columns = header.map((h) => `${lit(h)}: 'VARCHAR'`).join(", ");
+  return `
+BEGIN;
+CREATE OR REPLACE TABLE jira_comments AS
+SELECT
+  key,
+  regexp_extract(key, '^(.+)-\\d+$', 1) AS project,
+  CAST(comment_id AS BIGINT) AS comment_id,
+  NULLIF(author, '') AS author,
+  comment,
+  CAST(NULLIF(created_date, '') AS TIMESTAMPTZ) AS created_date
+FROM read_csv(${lit(file)}, delim=',', header=true, quote='"', escape='"',
+  columns={${columns}});
+COMMIT;`;
+}
+
+function jiraTransitionsSql(file) {
+  const header = readFileSync(file, "utf-8")
+    .split("\n", 1)[0]
+    .split(",")
+    .map((h) => h.trim());
+  const expected = [
+    "key",
+    "transition_from_status",
+    "transition_to_status",
+    "transition_date",
+  ];
+  if (
+    header.length !== expected.length ||
+    expected.some((c) => !header.includes(c))
+  ) {
+    console.error(
+      `Error: ${file} header must be: ${expected.join(",")} (got: ${header.join(",")})`,
+    );
+    process.exit(1);
+  }
+
+  const columns = header.map((h) => `${lit(h)}: 'VARCHAR'`).join(", ");
+  return `
+BEGIN;
+CREATE OR REPLACE TABLE jira_status_transitions AS
+SELECT
+  key,
+  regexp_extract(key, '^(.+)-\\d+$', 1) AS project,
+  NULLIF(transition_from_status, '') AS transition_from_status,
+  NULLIF(transition_to_status, '') AS transition_to_status,
+  CAST(NULLIF(transition_date, '') AS TIMESTAMPTZ) AS transition_date
+FROM read_csv(${lit(file)}, delim=',', header=true, quote='"', escape='"',
+  columns={${columns}});
+COMMIT;`;
+}
+
 function runDuckDb(db, sql) {
   return new Promise((resolve, reject) => {
     const child = spawn("duckdb", [db, "-csv"], {
@@ -319,6 +396,14 @@ async function main() {
   if (opts.tickets) {
     statements.push(ticketsSql(opts.tickets));
     summaries.push("jira_tickets");
+  }
+  if (opts["jira-comments"]) {
+    statements.push(jiraCommentsSql(opts["jira-comments"]));
+    summaries.push("jira_comments");
+  }
+  if (opts["jira-transitions"]) {
+    statements.push(jiraTransitionsSql(opts["jira-transitions"]));
+    summaries.push("jira_status_transitions");
   }
   for (const table of summaries) {
     statements.push(`SELECT '${table}' AS table_name, count(*) AS rows FROM ${table};`);

@@ -3,7 +3,7 @@
 // Reads the CSV output of prs.js (stdin or a file path) and prints a CSV of
 // all submitted reviews for each PR that has reviews.
 //
-// Output columns: repo, pr_num, pr_author, reviewer, state, submitted_at
+// Output columns: pr_id, pr_author, reviewer, state, submitted_at
 //
 // Usage:
 //   node prs.js repos.txt 2026-11-01 | node pr-reviews.js
@@ -121,14 +121,13 @@ async function main() {
   await gh.onIdle();
 
   console.log(
-    csvRow(["repo", "pr_num", "pr_author", "reviewer", "state", "submitted_at"]),
+    csvRow(["pr_id", "pr_author", "reviewer", "state", "submitted_at"]),
   );
   prs.forEach((pr, i) => {
     for (const r of perPR[i]) {
       console.log(
         csvRow([
-          pr.repo,
-          pr.number,
+          `${pr.repo}#${pr.number}`,
           pr.author,
           r.user?.login ?? "unknown",
           r.state,
