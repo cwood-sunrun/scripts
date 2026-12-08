@@ -60,7 +60,6 @@ async function fetchReleaseMerges(repo, sinceDate) {
 // Lead time (ms) from PR creation until the change reached master/main, or null.
 // - Merged directly into master/main: until that merge.
 // - Merged into develop: until the first release PR merged at or after it
-//   (same method as time-to-master.js).
 function leadTimeToMasterMs(pr, releaseMerges) {
   if (!pr.mergedAt) return null;
   const createdAt = new Date(pr.createdAt);
@@ -242,12 +241,12 @@ async function main() {
   const reviewed = results.filter((r) => r.waitTime !== null);
 
   console.log(
-    "repo, pr_num, pr_author, created_date, time_until_first_review_seconds, review_count, change_request_count, comment_count, review_comment_ai, pr_diff_plus, pr_diff_minus, lead_time_to_master_seconds",
+    "pr_id, repo, pr_num, pr_author, created_date, time_until_first_review_seconds, review_count, change_request_count, comment_count, review_comment_ai, pr_diff_plus, pr_diff_minus, lead_time_to_master_seconds",
   );
   for (const pr of reviewed) {
     const createdDate = pr.createdAt.toISOString().slice(0, 10);
     console.log(
-      `${pr.repo}, ${pr.number}, ${pr.author}, ${createdDate}, ${Math.floor(pr.waitTime / 1_000)}, ${pr.reviewCount}, ${pr.changeRequestCount}, ${pr.commentCount}, ${pr.aiCommentCount}, ${pr.diffPlus}, ${pr.diffMinus}, ${pr.leadTime === null ? "" : Math.floor(pr.leadTime / 1_000)}`,
+      `${pr.repo}#${pr.number}, ${pr.repo}, ${pr.number}, ${pr.author}, ${createdDate}, ${Math.floor(pr.waitTime / 1_000)}, ${pr.reviewCount}, ${pr.changeRequestCount}, ${pr.commentCount}, ${pr.aiCommentCount}, ${pr.diffPlus}, ${pr.diffMinus}, ${pr.leadTime === null ? "" : Math.floor(pr.leadTime / 1_000)}`,
     );
   }
 }
