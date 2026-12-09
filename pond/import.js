@@ -250,7 +250,7 @@ function ticketsSql(file) {
     .split("\n", 1)[0]
     .split(",")
     .map((h) => h.trim());
-  const expected = ["key", "title", "status", "assignee", "created_at", "resolved_at"];
+  const expected = ["key", "issue_type", "title", "status", "assignee", "created_at", "resolved_at"];
   if (
     header.length !== expected.length ||
     expected.some((c) => !header.includes(c))
@@ -268,6 +268,7 @@ CREATE OR REPLACE TABLE jira_tickets AS
 SELECT
   key,
   regexp_extract(key, '^(.+)-\\d+$', 1) AS project,
+  NULLIF(issue_type, '') AS issue_type,
   title,
   status,
   NULLIF(assignee, '') AS assignee,
@@ -317,6 +318,7 @@ function jiraTransitionsSql(file) {
     .map((h) => h.trim());
   const expected = [
     "key",
+    "issue_type",
     "transition_from_status",
     "transition_to_status",
     "transition_date",
@@ -338,6 +340,7 @@ CREATE OR REPLACE TABLE jira_status_transitions AS
 SELECT
   key,
   regexp_extract(key, '^(.+)-\\d+$', 1) AS project,
+  NULLIF(issue_type, '') AS issue_type,
   NULLIF(transition_from_status, '') AS transition_from_status,
   NULLIF(transition_to_status, '') AS transition_to_status,
   CAST(NULLIF(transition_date, '') AS TIMESTAMPTZ) AS transition_date
